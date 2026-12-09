@@ -25,6 +25,8 @@ ORIG_NAME = "原圖"
 DONE_NAME = "完成"
 LOGO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "watermark.png")
 FOLDER_MIME = "application/vnd.google-apps.folder"
+DOC_MIME = "application/vnd.google-apps.document"
+SETTINGS_NAME = "設定"
 IMAGE_EXT = (".jpg", ".jpeg", ".heic", ".heif", ".png")
 
 
@@ -110,6 +112,26 @@ def next_number(svc, done_id, prefix):
     return max(nums) + 1
 
 
+def load_settings(svc, root):
+    """讀主資料夾的「設定」Google 文件；沒有就用預設值建一份。"""
+    found = list_children(svc, root, f" and name = '{SETTINGS_NAME}' and mimeType = '{DOC_MIME}'")
+    if not found:
+        svc.files().create(
+            body={"name": SETTINGS_NAME, "mimeType": DOC_MIME, "parents": [root]},
+            media_body=MediaIoBaseUpload(
+                io.BytesIO(editor.settings_text().encode("utf-8")), mimetype="text/plain"),
+            fields="id", supportsAllDrives=True,
+        ).execute()
+        print("建立「設定」文件（預設值）")
+        return dict(editor.DEFAULTS)
+    text = svc.files().export(fileId=found[0]["id"], mimeType="text/plain").execute()
+    if isinstance(text, bytes):
+        text = text.decode("utf-8-sig", "replace")
+    values = editor.parse_settings(text)
+    print("使用設定：" + "、".join(f"{k}={v:g}" for k, v in values.items()))
+    return values
+
+
 def cleanup(svc, subfolders):
     """照片都搬走後，把空的子資料夾丟到垃圾桶（30 天內可還原）。由深到淺處理。"""
     for f in reversed(subfolders):
@@ -123,6 +145,7 @@ def main():
     svc = drive_service()
     root = folder_id_from(os.environ["ROOT_FOLDER_ID"])
     upload_id = get_or_create_folder(svc, root, UPLOAD_NAME)
+    settings = load_settings(svc, root)
 
     # 上傳區裡的照片，含子資料夾（可以整個資料夾丟進來）
     files, subfolders, stack = [], [], [upload_id]
@@ -159,7 +182,7 @@ def main():
         orig_id = get_or_create_folder(svc, day_id, ORIG_NAME)
         done_id = get_or_create_folder(svc, day_id, DONE_NAME)
         try:
-            out = editor.process(data, LOGO)
+            out = editor.process(data, LOGO, settings)
         except Exception as e:
             failed += 1
             print(f"⚠ 無法處理 {f['name']}：{e}（留在上傳區）")

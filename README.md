@@ -11,3 +11,7 @@
 急用：Actions →「照片自動修圖」→ Run workflow。
 
 調整：Logo 大小／邊距在 `editor.py` 的 `LOGO_WIDTH`、`LOGO_MARGIN`；排程在 `.github/workflows/photos.yml`。
+
+## 調整修圖參數
+
+雲端「照片自動修圖」資料夾裡的 Google 文件「設定」（第一次執行自動建立），改數字存檔，下次執行生效。
