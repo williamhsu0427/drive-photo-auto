@@ -1,0 +1,5 @@
+pillow>=11
+pillow-heif>=0.20
+numpy>=2
+google-api-python-client>=2.150
+google-auth>=2.35

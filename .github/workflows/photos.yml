@@ -1,0 +1,29 @@
+name: 照片自動修圖
+
+on:
+  schedule:
+    - cron: "0 0 * * 1"   # 每週一 00:00 UTC ＝ 台灣時間早上 8 點
+  workflow_dispatch:       # 「立即執行」按鈕
+
+concurrency:
+  group: photos
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: 整理並修圖
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          ROOT_FOLDER_ID: ${{ secrets.ROOT_FOLDER_ID }}
+        run: python run.py
