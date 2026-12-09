@@ -110,15 +110,34 @@ def next_number(svc, done_id, prefix):
     return max(nums) + 1
 
 
+def cleanup(svc, subfolders):
+    """照片都搬走後，把空的子資料夾丟到垃圾桶（30 天內可還原）。由深到淺處理。"""
+    for f in reversed(subfolders):
+        if not list_children(svc, f["id"]):
+            svc.files().update(fileId=f["id"], body={"trashed": True},
+                               supportsAllDrives=True).execute()
+            print(f"清掉空資料夾：{f['name']}")
+
+
 def main():
     svc = drive_service()
     root = folder_id_from(os.environ["ROOT_FOLDER_ID"])
     upload_id = get_or_create_folder(svc, root, UPLOAD_NAME)
 
-    files = [f for f in list_children(svc, upload_id)
-             if f["mimeType"] != FOLDER_MIME and f["name"].lower().endswith(IMAGE_EXT)]
+    # 上傳區裡的照片，含子資料夾（可以整個資料夾丟進來）
+    files, subfolders, stack = [], [], [upload_id]
+    while stack:
+        parent = stack.pop()
+        for f in list_children(svc, parent):
+            if f["mimeType"] == FOLDER_MIME:
+                subfolders.append(f)
+                stack.append(f["id"])
+            elif f["name"].lower().endswith(IMAGE_EXT):
+                f["parent"] = parent
+                files.append(f)
     if not files:
         print("上傳區沒有新照片。")
+        cleanup(svc, subfolders)
         return 0
     print(f"找到 {len(files)} 張照片")
 
@@ -156,11 +175,12 @@ def main():
             fields="id", supportsAllDrives=True,
         ).execute()
         svc.files().update(
-            fileId=f["id"], addParents=orig_id, removeParents=upload_id,
+            fileId=f["id"], addParents=orig_id, removeParents=f["parent"],
             fields="id", supportsAllDrives=True,
         ).execute()
         print(f"✓ {f['name']} → {day}/{DONE_NAME}/{name}")
 
+    cleanup(svc, subfolders)
     print(f"完成 {len(items) - failed} 張，失敗 {failed} 張")
     return 1 if failed else 0
 
