@@ -132,10 +132,11 @@ def load_settings(svc, root):
     return values
 
 
-def cleanup(svc, subfolders):
-    """照片都搬走後，把空的子資料夾丟到垃圾桶（30 天內可還原）。由深到淺處理。"""
+def cleanup(svc, subfolders, touched):
+    """照片都搬走後，把這次有處理到照片、且已經空掉的子資料夾丟到垃圾桶（30 天內可還原）。
+    還沒放照片的新資料夾不會動，方便先建好資料夾再把照片拖進去。由深到淺處理。"""
     for f in reversed(subfolders):
-        if not list_children(svc, f["id"]):
+        if f["id"] in touched and not list_children(svc, f["id"]):
             svc.files().update(fileId=f["id"], body={"trashed": True},
                                supportsAllDrives=True).execute(num_retries=4)
             print(f"清掉空資料夾：{f['name']}")
@@ -148,19 +149,19 @@ def main():
     settings = load_settings(svc, root)
 
     # 上傳區裡的照片，含子資料夾（可以整個資料夾丟進來）
-    files, subfolders, stack = [], [], [upload_id]
+    # 上傳區第一層子資料夾的名稱 = 成品分類（例：日期/洋派PIAAZ/完成）
+    files, subfolders, stack = [], [], [(upload_id, None, [])]
     while stack:
-        parent = stack.pop()
+        parent, label, chain = stack.pop()
         for f in list_children(svc, parent):
             if f["mimeType"] == FOLDER_MIME:
                 subfolders.append(f)
-                stack.append(f["id"])
+                stack.append((f["id"], label or f["name"].strip(), chain + [f["id"]]))
             elif f["name"].lower().endswith(IMAGE_EXT):
-                f["parent"] = parent
+                f["parent"], f["label"], f["chain"] = parent, label, chain
                 files.append(f)
     if not files:
         print("上傳區沒有新照片。")
-        cleanup(svc, subfolders)
         return 0
     print(f"找到 {len(files)} 張照片")
 
@@ -176,23 +177,25 @@ def main():
     # 資料夾依「上傳日期」；同一天內依拍攝時間排序編號
     items.sort(key=lambda x: (x[0], x[1], x[2]["name"]))
 
-    counters, failed = {}, 0
+    counters, failed, touched = {}, 0, set()
     for up_day, t, f, data in items:
         day = up_day.strftime("%Y-%m-%d")
         prefix = up_day.strftime("%Y%m%d")
         day_id = get_or_create_folder(svc, root, day)
-        orig_id = get_or_create_folder(svc, day_id, ORIG_NAME)
-        done_id = get_or_create_folder(svc, day_id, DONE_NAME)
+        base_id = get_or_create_folder(svc, day_id, f["label"]) if f["label"] else day_id
+        where = f"{day}/{f['label']}" if f["label"] else day
+        orig_id = get_or_create_folder(svc, base_id, ORIG_NAME)
+        done_id = get_or_create_folder(svc, base_id, DONE_NAME)
         try:
             out = editor.process(data, LOGO, settings)
         except Exception as e:
             failed += 1
             print(f"⚠ 無法處理 {f['name']}：{e}（留在上傳區）")
             continue
-        if day not in counters:
-            counters[day] = next_number(svc, done_id, prefix)
-        name = f"{prefix}-{counters[day]:02d}.jpg"
-        counters[day] += 1
+        if where not in counters:
+            counters[where] = next_number(svc, done_id, prefix)
+        name = f"{prefix}-{counters[where]:02d}.jpg"
+        counters[where] += 1
 
         svc.files().create(
             body={"name": name, "parents": [done_id]},
@@ -203,9 +206,10 @@ def main():
             fileId=f["id"], addParents=orig_id, removeParents=f["parent"],
             fields="id", supportsAllDrives=True,
         ).execute(num_retries=4)
-        print(f"✓ {f['name']} → {day}/{DONE_NAME}/{name}")
+        print(f"✓ {f['name']} → {where}/{DONE_NAME}/{name}")
+        touched.update(f["chain"])
 
-    cleanup(svc, subfolders)
+    cleanup(svc, subfolders, touched)
     print(f"完成 {len(items) - failed} 張，失敗 {failed} 張")
     return 1 if failed else 0
 
