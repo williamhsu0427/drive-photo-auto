@@ -164,20 +164,22 @@ def main():
         return 0
     print(f"找到 {len(files)} 張照片")
 
-    # 下載並判斷拍攝時間
+    # 下載並判斷拍攝時間（用來排序）
     items = []
     for f in files:
         data = download(svc, f["id"])
         t = (editor.capture_time(data)
              or parse_drive_time((f.get("imageMediaMetadata") or {}).get("time", ""))
              or parse_drive_time(f["createdTime"]))
-        items.append((t, f, data))
-    items.sort(key=lambda x: (x[0], x[1]["name"]))
+        up = parse_drive_time(f["createdTime"]) or datetime.now(TW).replace(tzinfo=None)  # 上傳時間（台灣時間）
+        items.append((up.date(), t, f, data))
+    # 資料夾依「上傳日期」；同一天內依拍攝時間排序編號
+    items.sort(key=lambda x: (x[0], x[1], x[2]["name"]))
 
     counters, failed = {}, 0
-    for t, f, data in items:
-        day = t.strftime("%Y-%m-%d")
-        prefix = t.strftime("%Y%m%d")
+    for up_day, t, f, data in items:
+        day = up_day.strftime("%Y-%m-%d")
+        prefix = up_day.strftime("%Y%m%d")
         day_id = get_or_create_folder(svc, root, day)
         orig_id = get_or_create_folder(svc, day_id, ORIG_NAME)
         done_id = get_or_create_folder(svc, day_id, DONE_NAME)
