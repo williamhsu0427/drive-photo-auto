@@ -60,7 +60,7 @@ def list_children(svc, parent, extra=""):
             q=q, pageSize=1000, pageToken=token,
             fields="nextPageToken, files(id, name, mimeType, createdTime, imageMediaMetadata(time))",
             supportsAllDrives=True, includeItemsFromAllDrives=True,
-        ).execute()
+        ).execute(num_retries=4)
         items += res.get("files", [])
         token = res.get("nextPageToken")
         if not token:
@@ -79,7 +79,7 @@ def get_or_create_folder(svc, parent, name, cache={}):
         fid = svc.files().create(
             body={"name": name, "mimeType": FOLDER_MIME, "parents": [parent]},
             fields="id", supportsAllDrives=True,
-        ).execute()["id"]
+        ).execute(num_retries=4)["id"]
         print(f"建立資料夾：{name}")
     cache[key] = fid
     return fid
@@ -121,10 +121,10 @@ def load_settings(svc, root):
             media_body=MediaIoBaseUpload(
                 io.BytesIO(editor.settings_text().encode("utf-8")), mimetype="text/plain"),
             fields="id", supportsAllDrives=True,
-        ).execute()
+        ).execute(num_retries=4)
         print("建立「設定」文件（預設值）")
         return dict(editor.DEFAULTS)
-    text = svc.files().export(fileId=found[0]["id"], mimeType="text/plain").execute()
+    text = svc.files().export(fileId=found[0]["id"], mimeType="text/plain").execute(num_retries=4)
     if isinstance(text, bytes):
         text = text.decode("utf-8-sig", "replace")
     values = editor.parse_settings(text)
@@ -137,7 +137,7 @@ def cleanup(svc, subfolders):
     for f in reversed(subfolders):
         if not list_children(svc, f["id"]):
             svc.files().update(fileId=f["id"], body={"trashed": True},
-                               supportsAllDrives=True).execute()
+                               supportsAllDrives=True).execute(num_retries=4)
             print(f"清掉空資料夾：{f['name']}")
 
 
@@ -196,11 +196,11 @@ def main():
             body={"name": name, "parents": [done_id]},
             media_body=MediaIoBaseUpload(io.BytesIO(out), mimetype="image/jpeg"),
             fields="id", supportsAllDrives=True,
-        ).execute()
+        ).execute(num_retries=4)
         svc.files().update(
             fileId=f["id"], addParents=orig_id, removeParents=f["parent"],
             fields="id", supportsAllDrives=True,
-        ).execute()
+        ).execute(num_retries=4)
         print(f"✓ {f['name']} → {day}/{DONE_NAME}/{name}")
 
     cleanup(svc, subfolders)
